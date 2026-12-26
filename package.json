@@ -1,0 +1,26 @@
+{
+  "name": "mcp-ci-inspector",
+  "version": "1.0.0",
+  "description": "Zero-dependency Node.js 18+ CLI & CI smoke-test auditor for any stdio Model Context Protocol (MCP) server (Node, Python, Go, Rust).",
+  "type": "module",
+  "bin": {
+    "mcp-ci-inspector": "./bin/mcp-inspect.mjs"
+  },
+  "scripts": {
+    "test": "node --test",
+    "smoke": "node bin/mcp-inspect.mjs --call echo_safe --args '{\"text\":\"hello\"}' -- node test/fixtures/good-server.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "claude-code",
+    "cursor",
+    "ci",
+    "testing",
+    "zero-dependencies"
+  ],
+  "license": "MIT"
+}
