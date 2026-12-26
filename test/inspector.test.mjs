@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { inspectMcpServer, validateToolSchemas } from '../src/inspector.mjs';
+import { inspectMcpServer, validateToolSchemas, classifyStdoutPollution } from '../src/inspector.mjs';
+import { installStdoutGuard } from '../src/guard-stdout.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const goodServer = path.join(repoRoot, 'test', 'fixtures', 'good-server.mjs');
@@ -69,4 +70,31 @@ test('CLI returns exit code 0 with Markdown summary on clean server and exit cod
   );
   assert.equal(failRun.status, 1);
   assert.ok(failRun.stdout.includes('CLEAN_STDOUT_FRAMING'));
+});
+
+test('v1.1.0 classifyStdoutPollution detects third-party DeprecationWarning leaks and suggests remediation', () => {
+  const res = classifyStdoutPollution([
+    '(node:1234) [DEP0040] DeprecationWarning: The punycode module is deprecated.',
+    'DEBUG: stray console.log',
+  ]);
+  assert.equal(res.deprecationWarnings, 1);
+  assert.equal(res.genericLogs, 1);
+  assert.ok(res.remediation.some((r) => r.includes('NODE_NO_WARNINGS=1')));
+  assert.ok(res.remediation.some((r) => r.includes('guard-stdout.mjs')));
+});
+
+test('v1.1.0 installStdoutGuard redirects console.log to stderr while returning clean JSON-RPC writer', () => {
+  const origLog = console.log;
+  const origErr = console.error;
+  const captured = [];
+  try {
+    console.error = (...args) => captured.push(args.join(' '));
+    const sendJsonRpc = installStdoutGuard();
+    assert.equal(typeof sendJsonRpc, 'function');
+    console.log('accidental debug output');
+    assert.deepEqual(captured, ['accidental debug output']);
+  } finally {
+    console.log = origLog;
+    console.error = origErr;
+  }
 });
