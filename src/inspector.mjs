@@ -89,6 +89,31 @@ export function validateToolSchemas(tools) {
   return issues;
 }
 
+export function classifyStdoutPollution(lines) {
+  const details = {
+    deprecationWarnings: 0,
+    ansiEscapes: 0,
+    genericLogs: 0,
+    remediation: [],
+  };
+  for (const ln of lines) {
+    if (/(DeprecationWarning|ExperimentalWarning|FutureWarning|UserWarning|Warning:)/i.test(ln)) {
+      details.deprecationWarnings += 1;
+    } else if (/\x1b\[[0-9;]*m/.test(ln)) {
+      details.ansiEscapes += 1;
+    } else {
+      details.genericLogs += 1;
+    }
+  }
+  if (details.deprecationWarnings > 0) {
+    details.remediation.push('Suppress noisy runtime warnings via NODE_NO_WARNINGS=1 / PYTHONWARNINGS=ignore or redirect warnings to stderr');
+  }
+  if (details.genericLogs > 0 || details.ansiEscapes > 0) {
+    details.remediation.push('Redirect app/dependency console.log() to stderr (see src/guard-stdout.mjs)');
+  }
+  return details;
+}
+
 export async function inspectMcpServer({
   command,
   args = [],
@@ -343,14 +368,22 @@ export async function inspectMcpServer({
       : 'Server did not exit on stdin EOF within 1200ms (terminated via SIGTERM)',
   });
 
-  // 6. Strict stdout framing check (catches console.log / print pollution!)
+  // 6. Strict stdout framing check (catches console.log / print / dependency DeprecationWarning pollution!)
+  const pollutionSummary = classifyStdoutPollution(corruptedStdoutLines);
+  const pollutionHint =
+    pollutionSummary.remediation.length > 0 ? ` Fix: ${pollutionSummary.remediation.join('; ')}.` : '';
+  const pollutionTags = [];
+  if (pollutionSummary.deprecationWarnings > 0) pollutionTags.push(`${pollutionSummary.deprecationWarnings} warning(s)`);
+  if (pollutionSummary.ansiEscapes > 0) pollutionTags.push(`${pollutionSummary.ansiEscapes} ANSI log(s)`);
+  if (pollutionSummary.genericLogs > 0) pollutionTags.push(`${pollutionSummary.genericLogs} plain log(s)`);
+
   checks.unshift({
     id: 'CLEAN_STDOUT_FRAMING',
     status: corruptedStdoutLines.length === 0 ? 'pass' : 'fail',
     detail:
       corruptedStdoutLines.length === 0
         ? 'Zero non-JSON-RPC lines leaked onto stdout'
-        : `${corruptedStdoutLines.length} corrupted non-JSON-RPC stdout line(s) detected (e.g. "${corruptedStdoutLines[0]}") — log to stderr instead!`,
+        : `${corruptedStdoutLines.length} corrupted non-JSON-RPC stdout line(s) [${pollutionTags.join(', ')}] (e.g. "${corruptedStdoutLines[0]}").${pollutionHint}`,
   });
 
   const ok = checks.every((c) => c.status !== 'fail');
@@ -365,6 +398,7 @@ export async function inspectMcpServer({
     timings,
     checks,
     corruptedStdoutLines,
+    stdoutPollution: pollutionSummary,
     stderrPreview: stderrChunks.join('').trim().slice(0, 400),
   };
 }
