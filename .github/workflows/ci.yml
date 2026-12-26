@@ -1,0 +1,20 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  inspect-mcp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run unit & live stdio MCP integration tests
+        run: npm test
+      - name: Run live CLI Markdown smoke audit against fixture server
+        run: node bin/mcp-inspect.mjs --markdown --call echo_safe --args '{"text":"hello"}' -- node test/fixtures/good-server.mjs
